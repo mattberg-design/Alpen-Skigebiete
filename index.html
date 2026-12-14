@@ -1,0 +1,100 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Alpen Ski-Karte</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+<style>
+:root{--bg:#fff;--ink:#0f2233;--mut:#52677a;--line:#dde6ec;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#112334;--ink:#eef4f8;--mut:#9fb2c2;--line:#2b455e;color-scheme:dark}}
+html,body,#map{margin:0;height:100%;font:14px system-ui,sans-serif}
+.box{position:absolute;z-index:5;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+#top{left:10px;top:10px;right:60px;max-width:340px;padding:8px}
+input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+#hits button{display:block;width:100%;text-align:left;padding:10px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit}
+#status{padding:6px 2px 0;color:var(--mut)}
+#panel{left:10px;right:10px;bottom:calc(30px + env(safe-area-inset-bottom));max-width:420px;max-height:42%;overflow:auto;padding:12px 14px}
+#panel h2{margin:0 0 6px;font-size:20px;padding-right:40px}
+#close{position:absolute;right:6px;top:6px;width:40px;height:40px;border:0;background:none;color:inherit;font-size:20px}
+a{color:#3d9be0}.maplibregl-popup-content{color:#0f2233}
+</style></head><body>
+<div id="map"></div>
+<div id="top" class="box"><input id="search" placeholder="Skigebiet suchen …"><div id="hits"></div><div id="status">Lade Skigebiete …</div></div>
+<div id="panel" class="box" hidden></div>
+<script>
+const $=id=>document.getElementById(id),fc=f=>({type:'FeatureCollection',features:f}),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',center:[10,46.4],zoom:5.6,maxPitch:70,pixelRatio:Math.min(devicePixelRatio,1.5)});
+map.addControl(new maplibregl.NavigationControl(),'top-right');
+const COL={novice:['Grün','#2a9d55'],easy:['Blau','#1e7fd6'],intermediate:['Rot','#d93c32'],advanced:['Schwarz','#333b45'],expert:['Schwarz','#333b45'],freeride:['Schwarz','#333b45']};
+const info=d=>COL[d]||['Ohne Angabe','#7c9cac'];
+async function overpass(q){
+ for(const u of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),45000);
+  try{const r=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:c.signal});if(r.ok)return(await r.json()).elements;}catch(e){}finally{clearTimeout(t);}
+ }
+ throw new Error('Server nicht erreichbar');
+}
+const km=c=>c.reduce((s,p,i)=>i?s+new maplibregl.LngLat(...c[i-1]).distanceTo(new maplibregl.LngLat(...p))/1000:0,0);
+let areas=[],token=0;
+async function loadAreas(){
+ try{areas=JSON.parse(localStorage.getItem('alps-areas1'))||[];}catch(e){}
+ if(!areas.length){
+  const bb='(43.8,5.0,48.0,16.6)';
+  const el=await overpass(`[out:json][timeout:90];(way["landuse"="winter_sports"]["name"]${bb};relation["landuse"="winter_sports"]["name"]${bb};relation["site"="piste"]["name"]${bb};);out tags bb;`);
+  const seen=new Set();
+  areas=el.filter(e=>e.bounds&&!seen.has(e.tags.name)&&seen.add(e.tags.name)).map(e=>{const b=e.bounds;return{n:e.tags.name,b:[b.minlon,b.minlat,b.maxlon,b.maxlat],w:e.tags.website||e.tags['contact:website']||''};});
+  try{localStorage.setItem('alps-areas1',JSON.stringify(areas));}catch(e){}
+ }
+ map.getSource('areas').setData(fc(areas.map((a,i)=>({type:'Feature',properties:{i,n:a.n},geometry:{type:'Point',coordinates:[(a.b[0]+a.b[2])/2,(a.b[1]+a.b[3])/2]}}))));
+ $('status').textContent=areas.length+' Gebiete. Reinzoomen und Namen antippen.';
+}
+function clear(){token++;map.getSource('pistes').setData(fc([]));map.getSource('lifts').setData(fc([]));map.getSource('pylons').setData(fc([]));map.setTerrain(null);$('panel').hidden=true;}
+async function select(a){
+ clear();const my=token,p=$('panel');$('hits').innerHTML='';$('search').blur();
+ // Ausschnitt mit Rand, höchstens ca. 25 x 30 km
+ const cx=(a.b[0]+a.b[2])/2,cy=(a.b[1]+a.b[3])/2,dx=Math.min(.18,(a.b[2]-a.b[0])/2+.012),dy=Math.min(.14,(a.b[3]-a.b[1])/2+.008);
+ const head=`<button id="close" aria-label="Schließen">✕</button><h2>${esc(a.n)}</h2>`;
+ const show=h=>{p.hidden=false;p.innerHTML=head+h;$('close').onclick=()=>{clear();map.easeTo({pitch:0,bearing:0,zoom:7});};};
+ show('Lade Pisten und Lifte …');
+ map.setTerrain({source:'dem',exaggeration:1.25});
+ map.fitBounds([[cx-dx,cy-dy],[cx+dx,cy+dy]],{pitch:55,duration:1500,padding:20});
+ try{
+  const bb=`(${cy-dy},${cx-dx},${cy+dy},${cx+dx})`;
+  const el=await overpass(`[out:json][timeout:40];(way["piste:type"="downhill"]${bb};way["aerialway"]${bb};);out tags geom;`);
+  if(my!==token)return;
+  const pistes=[],lifts=[],pylons=[],count={};let total=0;
+  for(const e of el){
+   const c=(e.geometry||[]).map(q=>[q.lon,q.lat]);if(c.length<2)continue;const t=e.tags,len=km(c);
+   const f=props=>({type:'Feature',properties:{n:t.name||t.ref||'Ohne Namen',len,...props},geometry:{type:'LineString',coordinates:c}});
+   if(t['piste:type']){const d=info(t['piste:difficulty']);pistes.push(f({t:d[0],c:d[1]}));count[d[0]]=(count[d[0]]||0)+1;total+=len;}
+   else if(!/station|pylon|zip|goods/.test(t.aerialway)){lifts.push(f({t:'Lift ('+t.aerialway.replace(/_/g,' ')+')'}));
+    let rest=50;for(let i=1;i<c.length;i++){const d=km([c[i-1],c[i]])*1000;while(rest<=d){const k=rest/d,x=c[i-1][0]+(c[i][0]-c[i-1][0])*k,y=c[i-1][1]+(c[i][1]-c[i-1][1])*k,w=.00003,h=.00002;
+      pylons.push({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[[x-w,y-h],[x+w,y-h],[x+w,y+h],[x-w,y+h],[x-w,y-h]]]}});rest+=90;}rest-=d;}}
+  }
+  map.getSource('pistes').setData(fc(pistes));map.getSource('lifts').setData(fc(lifts));map.getSource('pylons').setData(fc(pylons));
+  const web=/^https?:\/\//.test(a.w)?`<p><a href="${esc(a.w)}" target="_blank" rel="noopener">Website: offen oder zu?</a></p>`:'<p>Live-Status: nicht verfügbar.</p>';
+  const stats=`<div><b>${pistes.length}</b> Pistenabschnitte, ${total.toFixed(0)} km · <b>${lifts.length}</b> Lifte</div><div>${Object.entries(count).map(([k,v])=>k+': '+v).join(' · ')}</div>${web}`;
+  show(stats+'<div id="wx">Wetter lädt …</div>');
+  const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${cy}&longitude=${cx}&daily=temperature_2m_max,temperature_2m_min,snowfall_sum,sunshine_duration&forecast_days=4&timezone=auto`);
+  const d=(await r.json()).daily;if(my!==token)return;
+  $('wx').innerHTML='<b>Wetter</b>'+d.time.map((t,i)=>`<div>${new Date(t+'T12:00').toLocaleDateString('de-DE',{weekday:'short'})}: ${Math.round(d.temperature_2m_min[i])}° / ${Math.round(d.temperature_2m_max[i])}° · ${d.snowfall_sum[i]} cm Schnee · ${(d.sunshine_duration[i]/3600).toFixed(1)} h Sonne</div>`).join('');
+ }catch(e){if(my!==token)return;if($('wx'))$('wx').textContent='Wetter nicht erreichbar.';else{show('Laden fehlgeschlagen. <button id="again">Erneut versuchen</button>');$('again').onclick=()=>select(a);}}
+}
+map.on('load',()=>{
+ map.addSource('dem',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json',encoding:'terrarium',tileSize:512});
+ const label=(map.getStyle().layers.find(l=>l.type==='symbol')||{}).id;
+ map.addLayer({id:'shade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':'#5b7fb8','hillshade-exaggeration':.5}},label);
+ for(const id of ['pistes','lifts','pylons','areas'])map.addSource(id,{type:'geojson',data:fc([])});
+ map.addLayer({id:'pistes',type:'line',source:'pistes',layout:{'line-cap':'round'},paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],10,1.5,15,7]}});
+ map.addLayer({id:'lifts',type:'line',source:'lifts',paint:{'line-color':'#222c34','line-width':1.6}});
+ map.addLayer({id:'pylons',type:'fill-extrusion',source:'pylons',minzoom:12,paint:{'fill-extrusion-color':'#4a5863','fill-extrusion-height':16}});
+ map.addLayer({id:'dots',type:'circle',source:'areas',paint:{'circle-color':'#c8385a','circle-radius':['interpolate',['linear'],['zoom'],5,3,10,7],'circle-stroke-color':'#fff','circle-stroke-width':1}});
+ map.addLayer({id:'names',type:'symbol',source:'areas',minzoom:7.5,layout:{'text-field':['get','n'],'text-font':['Noto Sans Regular'],'text-size':13,'text-offset':[0,1.1],'text-anchor':'top'},paint:{'text-color':'#0f2233','text-halo-color':'#fff','text-halo-width':2}});
+ map.on('click',e=>{
+  const p=e.point,hit=ids=>map.queryRenderedFeatures([[p.x-10,p.y-10],[p.x+10,p.y+10]],{layers:ids})[0];
+  const line=hit(['pistes','lifts']);
+  if(line){const q=line.properties;new maplibregl.Popup().setLngLat(e.lngLat).setHTML(`<b>${esc(q.n)}</b><br>${esc(q.t)} · ${Number(q.len).toFixed(2)} km`).addTo(map);return;}
+  const area=hit(['names','dots']);if(!area)return;
+  if(map.getZoom()<7.5)map.easeTo({center:e.lngLat,zoom:8.5});else select(areas[area.properties.i]);
+ });
+ loadAreas().catch(()=>{$('status').innerHTML='Liste nicht geladen. <a href="">Neu laden</a>';});
+});
+$('search').oninput=e=>{const q=e.target.value.trim().toLowerCase(),list=q.length<2?[]:areas.filter(a=>a.n.toLowerCase().includes(q)).slice(0,5);$('hits').innerHTML='';for(const a of list){const b=document.createElement('button');b.textContent=a.n;b.onclick=()=>select(a);$('hits').appendChild(b);}};
+</script></body></html>
