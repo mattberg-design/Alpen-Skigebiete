@@ -16,7 +16,7 @@ input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px
 a{color:#3d9be0}.maplibregl-popup-content{color:#0f2233}
 </style></head><body>
 <div id="map"></div>
-<div id="top" class="box"><input id="search" placeholder="Skigebiet suchen …"><div id="hits"></div><div id="status">Lade Skigebiete …</div></div>
+<div id="top" class="box"><input id="search" placeholder="Skigebiet suchen …"><div id="hits"></div><div id="status">Karte lädt …</div></div>
 <div id="panel" class="box" hidden></div>
 <script>
 const $=id=>document.getElementById(id),fc=f=>({type:'FeatureCollection',features:f}),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -33,15 +33,14 @@ async function overpass(q){
 }
 const km=c=>c.reduce((s,p,i)=>i?s+new maplibregl.LngLat(...c[i-1]).distanceTo(new maplibregl.LngLat(...p))/1000:0,0);
 let areas=[],token=0;
-async function loadAreas(){
- try{areas=JSON.parse(localStorage.getItem('alps-areas1'))||[];}catch(e){}
- if(!areas.length){
-  const bb='(43.8,5.0,48.0,16.6)';
-  const el=await overpass(`[out:json][timeout:90];(way["landuse"="winter_sports"]["name"]${bb};relation["landuse"="winter_sports"]["name"]${bb};relation["site"="piste"]["name"]${bb};);out tags bb;`);
-  const seen=new Set();
-  areas=el.filter(e=>e.bounds&&!seen.has(e.tags.name)&&seen.add(e.tags.name)).map(e=>{const b=e.bounds;return{n:e.tags.name,b:[b.minlon,b.minlat,b.maxlon,b.maxlat],w:e.tags.website||e.tags['contact:website']||''};});
-  try{localStorage.setItem('alps-areas1',JSON.stringify(areas));}catch(e){}
- }
+const LIST=`F: Le Grand-Bornand,45.95,6.45;La Clusaz,45.89,6.45;Chamonix,45.94,6.87;Megève,45.84,6.62;Les Gets – Morzine,46.16,6.68;Avoriaz,46.19,6.77;Flaine,46.01,6.69;Les Saisies,45.76,6.53;La Plagne,45.51,6.68;Les Arcs,45.57,6.81;Tignes,45.47,6.90;Val d’Isère,45.45,6.98;Courchevel,45.41,6.63;Méribel,45.39,6.57;Val Thorens,45.30,6.58;Valmorel,45.46,6.44;Valloire,45.16,6.43;Les Sybelles,45.24,6.25;Val Cenis,45.29,6.91;Alpe d’Huez,45.10,6.08;Les Deux Alpes,45.00,6.13;Serre Chevalier,44.94,6.55;Montgenèvre,44.93,6.72;Vars – Risoul,44.60,6.66;Les Orres,44.49,6.56;Pra Loup,44.37,6.61;Isola 2000,44.18,7.15;Auron,44.21,6.93
+CH: Zermatt,46.00,7.73;Saas-Fee,46.09,7.91;Verbier,46.09,7.25;Nendaz,46.16,7.30;Crans-Montana,46.32,7.49;Aletsch Arena,46.39,8.07;Grindelwald – Wengen,46.60,7.98;Mürren,46.56,7.89;Adelboden – Lenk,46.48,7.52;Gstaad,46.48,7.27;Engelberg,46.80,8.42;Andermatt,46.64,8.62;Flims Laax,46.84,9.24;Arosa Lenzerheide,46.75,9.60;Davos Klosters,46.83,9.82;St. Moritz,46.50,9.81;Scuol,46.81,10.28;Flumserberg,47.08,9.27;Leysin – Les Diablerets,46.35,7.06
+A: St. Anton,47.13,10.24;Lech Zürs,47.20,10.14;Ischgl,46.97,10.30;Serfaus-Fiss-Ladis,47.03,10.58;Sölden,46.96,10.99;Obergurgl,46.86,11.03;Stubaier Gletscher,47.00,11.12;Pitztaler Gletscher,46.92,10.86;Mayrhofen,47.14,11.83;Hintertux,47.07,11.67;Zillertal Arena,47.23,11.95;Kitzbühel,47.42,12.37;SkiWelt Wilder Kaiser,47.47,12.22;Alpbach Wildschönau,47.39,11.97;Saalbach Hinterglemm,47.39,12.63;Zell am See,47.32,12.74;Kitzsteinhorn,47.19,12.69;Obertauern,47.25,13.56;Flachau – Wagrain,47.33,13.38;Schladming,47.37,13.66;Gastein,47.14,13.11;Nassfeld,46.56,13.28;Turracher Höhe,46.92,13.87;Katschberg,47.06,13.62;Damüls Mellau,47.29,9.89;Montafon,47.03,9.95;Seefeld,47.32,11.18
+I: Cervinia,45.93,7.63;Courmayeur,45.80,6.96;La Thuile,45.71,6.95;Monterosa Ski,45.85,7.81;Sestriere,44.96,6.88;Bardonecchia,45.07,6.69;Limone Piemonte,44.18,7.58;Prato Nevoso,44.25,7.78;Livigno,46.54,10.13;Bormio,46.45,10.37;Madonna di Campiglio,46.23,10.83;Val Gardena,46.55,11.73;Alta Badia,46.55,11.88;Arabba Marmolada,46.48,11.86;Val di Fassa,46.47,11.73;Kronplatz,46.74,11.96;3 Zinnen,46.70,12.35;Cortina d’Ampezzo,46.54,12.12;Civetta,46.38,12.04;Val di Fiemme,46.33,11.56;Passo Tonale,46.26,10.58;Schnalstal,46.77,10.79;Sulden,46.52,10.59;Aprica,46.14,10.15;Tarvisio,46.49,13.59
+D: Garmisch-Classic,47.47,11.06;Zugspitze,47.42,10.98;Oberstdorf Nebelhorn,47.42,10.34;Fellhorn Kanzelwand,47.35,10.22;Steinplatte Winklmoos,47.64,12.57;Sudelfeld,47.68,12.03;Brauneck,47.66,11.52
+SLO: Kranjska Gora,46.48,13.78;Vogel,46.26,13.84;Krvavec,46.30,14.54`;
+function loadAreas(){
+ areas=LIST.split('\n').flatMap(row=>row.slice(row.indexOf(':')+1).split(';').map(x=>{const [n,lat,lon]=x.trim().split(',');return{n,b:[+lon-.07,+lat-.05,+lon+.07,+lat+.05],w:''};}));
  map.getSource('areas').setData(fc(areas.map((a,i)=>({type:'Feature',properties:{i,n:a.n},geometry:{type:'Point',coordinates:[(a.b[0]+a.b[2])/2,(a.b[1]+a.b[3])/2]}}))));
  $('status').textContent=areas.length+' Gebiete. Reinzoomen und Namen antippen.';
 }
@@ -69,7 +68,7 @@ async function select(a){
       pylons.push({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[[x-w,y-h],[x+w,y-h],[x+w,y+h],[x-w,y+h],[x-w,y-h]]]}});rest+=90;}rest-=d;}}
   }
   map.getSource('pistes').setData(fc(pistes));map.getSource('lifts').setData(fc(lifts));map.getSource('pylons').setData(fc(pylons));
-  const web=/^https?:\/\//.test(a.w)?`<p><a href="${esc(a.w)}" target="_blank" rel="noopener">Website: offen oder zu?</a></p>`:'<p>Live-Status: nicht verfügbar.</p>';
+  const web=/^https?:\/\//.test(a.w)?`<p><a href="${esc(a.w)}" target="_blank" rel="noopener">Website: offen oder zu?</a></p>`:`<p><a href="https://www.google.com/search?q=${encodeURIComponent(a.n+' Lifte geöffnet live')}" target="_blank" rel="noopener">Offen oder zu? Im Web suchen</a></p>`;
   const stats=`<div><b>${pistes.length}</b> Pistenabschnitte, ${total.toFixed(0)} km · <b>${lifts.length}</b> Lifte</div><div>${Object.entries(count).map(([k,v])=>k+': '+v).join(' · ')}</div>${web}`;
   show(stats+'<div id="wx">Wetter lädt …</div>');
   const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${cy}&longitude=${cx}&daily=temperature_2m_max,temperature_2m_min,snowfall_sum,sunshine_duration&forecast_days=4&timezone=auto`);
@@ -77,7 +76,7 @@ async function select(a){
   $('wx').innerHTML='<b>Wetter</b>'+d.time.map((t,i)=>`<div>${new Date(t+'T12:00').toLocaleDateString('de-DE',{weekday:'short'})}: ${Math.round(d.temperature_2m_min[i])}° / ${Math.round(d.temperature_2m_max[i])}° · ${d.snowfall_sum[i]} cm Schnee · ${(d.sunshine_duration[i]/3600).toFixed(1)} h Sonne</div>`).join('');
  }catch(e){if(my!==token)return;if($('wx'))$('wx').textContent='Wetter nicht erreichbar.';else{show('Laden fehlgeschlagen. <button id="again">Erneut versuchen</button>');$('again').onclick=()=>select(a);}}
 }
-map.on('load',()=>{
+map.once('style.load',()=>{
  map.addSource('dem',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json',encoding:'terrarium',tileSize:512});
  const label=(map.getStyle().layers.find(l=>l.type==='symbol')||{}).id;
  map.addLayer({id:'shade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':'#5b7fb8','hillshade-exaggeration':.5}},label);
@@ -94,7 +93,7 @@ map.on('load',()=>{
   const area=hit(['names','dots']);if(!area)return;
   if(map.getZoom()<7.5)map.easeTo({center:e.lngLat,zoom:8.5});else select(areas[area.properties.i]);
  });
- loadAreas().catch(()=>{$('status').innerHTML='Liste nicht geladen. <a href="">Neu laden</a>';});
+ loadAreas();
 });
 $('search').oninput=e=>{const q=e.target.value.trim().toLowerCase(),list=q.length<2?[]:areas.filter(a=>a.n.toLowerCase().includes(q)).slice(0,5);$('hits').innerHTML='';for(const a of list){const b=document.createElement('button');b.textContent=a.n;b.onclick=()=>select(a);$('hits').appendChild(b);}};
 </script></body></html>
