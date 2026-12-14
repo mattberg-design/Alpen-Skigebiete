@@ -1,1 +1,42 @@
-
+name: Skidaten holen
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+permissions:
+  contents: write
+jobs:
+  daten:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > hol.py <<'PY'
+          import re,json,time,os,urllib.request,urllib.parse
+          L=re.search(r'const LIST=`(.*?)`',open('index.html',encoding='utf-8').read(),re.S).group(1)
+          U=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']
+          os.makedirs('data',exist_ok=True)
+          for row in L.split('\n'):
+              for x in row.split(':',1)[1].split(';'):
+                  n,lat,lon=x.strip().split(',');y=float(lat);x0=float(lon)
+                  bb=f'({y-.06},{x0-.085},{y+.06},{x0+.085})'
+                  q=f'[out:json][timeout:60];(way["piste:type"="downhill"]{bb};way["aerialway"]{bb};);out tags geom qt;'
+                  for u in U*2:
+                      try:
+                          req=urllib.request.Request(u,urllib.parse.urlencode({'data':q}).encode(),{'User-Agent':'alpen-ski-karte'})
+                          j=json.load(urllib.request.urlopen(req,timeout=90))
+                          if j.get('remark'):raise Exception(j['remark'])
+                          el=[{'tags':e.get('tags',{}),'geometry':e.get('geometry',[])} for e in j['elements']]
+                          json.dump(el,open(f'data/{lat}_{lon}.json','w'),separators=(',',':'));print('ok',n);break
+                      except Exception as err:
+                          print(n,err);time.sleep(20)
+                  time.sleep(5)
+          PY
+          python3 hol.py
+          rm hol.py
+      - run: |
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add data
+          git commit -m "Skidaten aktualisiert" || exit 0
+          git push
