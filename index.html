@@ -12,25 +12,32 @@ input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px
 #status{padding:6px 2px 0;color:var(--mut)}
 #panel{left:10px;right:10px;bottom:calc(30px + env(safe-area-inset-bottom));max-width:420px;max-height:42%;overflow:auto;padding:12px 14px}
 #panel h2{margin:0 0 6px;font-size:20px;padding-right:40px}
+#full{right:10px;top:130px;padding:10px 12px;cursor:pointer;font:600 13px system-ui}
 #close{position:absolute;right:6px;top:6px;width:40px;height:40px;border:0;background:none;color:inherit;font-size:20px}
 a{color:#3d9be0}.maplibregl-popup-content{color:#0f2233}
 </style></head><body>
 <div id="map"></div>
 <div id="top" class="box"><input id="search" placeholder="Skigebiet suchen …"><div id="hits"></div><div id="status">Karte lädt …</div></div>
 <div id="panel" class="box" hidden></div>
+<button id="full" class="box" type="button">⛶ Vollbild</button>
 <script>
 const $=id=>document.getElementById(id),fc=f=>({type:'FeatureCollection',features:f}),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',center:[10,46.4],zoom:5.6,maxPitch:70,pixelRatio:Math.min(devicePixelRatio,1.5)});
 map.addControl(new maplibregl.NavigationControl(),'top-right');
 const COL={novice:['Grün','#2a9d55'],easy:['Blau','#1e7fd6'],intermediate:['Rot','#d93c32'],advanced:['Schwarz','#333b45'],expert:['Schwarz','#333b45'],freeride:['Schwarz','#333b45']};
 const info=d=>COL[d]||['Ohne Angabe','#7c9cac'];
-async function overpass(q){
- for(const u of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']){
-  const c=new AbortController(),t=setTimeout(()=>c.abort(),45000);
-  try{const r=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:c.signal});if(r.ok)return(await r.json()).elements;}catch(e){}finally{clearTimeout(t);}
- }
- throw new Error('Server nicht erreichbar');
+async function ask(u,q){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),30000);
+ try{const r=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:c.signal});if(!r.ok)throw new Error(r.status);const j=await r.json();if(j.remark&&!j.elements.length)throw new Error(j.remark);return j.elements;}finally{clearTimeout(t);}
 }
+async function overpass(q){
+ const U=['https://overpass.kumi.systems/api/interpreter','https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+ try{return await Promise.any([ask(U[0],q),ask(U[1],q)]);}catch(e){return ask(U[2],q);}
+}
+const store={
+ get(k){try{const x=JSON.parse(localStorage.getItem('ski:'+k));return x&&Date.now()-x.t<6048e5?x.d:null;}catch(e){return null;}},
+ set(k,d){const v=JSON.stringify({t:Date.now(),d});try{localStorage.setItem('ski:'+k,v);}catch(e){try{Object.keys(localStorage).filter(x=>x.startsWith('ski:')).forEach(x=>localStorage.removeItem(x));localStorage.setItem('ski:'+k,v);}catch(e2){}}}
+};
 const km=c=>c.reduce((s,p,i)=>i?s+new maplibregl.LngLat(...c[i-1]).distanceTo(new maplibregl.LngLat(...p))/1000:0,0);
 let areas=[],token=0;
 const LIST=`F: Le Grand-Bornand,45.95,6.45;La Clusaz,45.89,6.45;Chamonix,45.94,6.87;Megève,45.84,6.62;Les Gets – Morzine,46.16,6.68;Avoriaz,46.19,6.77;Flaine,46.01,6.69;Les Saisies,45.76,6.53;La Plagne,45.51,6.68;Les Arcs,45.57,6.81;Tignes,45.47,6.90;Val d’Isère,45.45,6.98;Courchevel,45.41,6.63;Méribel,45.39,6.57;Val Thorens,45.30,6.58;Valmorel,45.46,6.44;Valloire,45.16,6.43;Les Sybelles,45.24,6.25;Val Cenis,45.29,6.91;Alpe d’Huez,45.10,6.08;Les Deux Alpes,45.00,6.13;Serre Chevalier,44.94,6.55;Montgenèvre,44.93,6.72;Vars – Risoul,44.60,6.66;Les Orres,44.49,6.56;Pra Loup,44.37,6.61;Isola 2000,44.18,7.15;Auron,44.21,6.93
@@ -56,7 +63,12 @@ async function select(a){
  map.fitBounds([[cx-dx,cy-dy],[cx+dx,cy+dy]],{pitch:55,duration:1500,padding:20});
  try{
   const bb=`(${cy-dy},${cx-dx},${cy+dy},${cx+dx})`;
-  const el=await overpass(`[out:json][timeout:40];(way["piste:type"="downhill"]${bb};way["aerialway"]${bb};);out tags geom;`);
+  let el=store.get(a.n);
+  if(!el){
+   const t0=Date.now(),timer=setInterval(()=>{if(my!==token)return clearInterval(timer);show('Lade Pisten und Lifte … '+Math.round((Date.now()-t0)/1000)+' s<br><small>Beim nächsten Mal geht es sofort.</small>');},1000);
+   try{el=(await overpass(`[out:json][timeout:25];(way["piste:type"="downhill"]${bb};way["aerialway"]${bb};);out tags geom qt;`)).map(e=>({tags:e.tags,geometry:e.geometry}));}finally{clearInterval(timer);}
+   store.set(a.n,el);
+  }
   if(my!==token)return;
   const pistes=[],lifts=[],pylons=[],count={};let total=0;
   for(const e of el){
@@ -81,7 +93,9 @@ map.once('style.load',()=>{
  const label=(map.getStyle().layers.find(l=>l.type==='symbol')||{}).id;
  map.addLayer({id:'shade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':'#5b7fb8','hillshade-exaggeration':.5}},label);
  for(const id of ['pistes','lifts','pylons','areas'])map.addSource(id,{type:'geojson',data:fc([])});
- map.addLayer({id:'pistes',type:'line',source:'pistes',layout:{'line-cap':'round'},paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],10,1.5,15,7]}});
+ const w=a=>['interpolate',['exponential',1.6],['zoom'],11,a,14,a*3.5,16,a*10];
+ map.addLayer({id:'piste-casing',type:'line',source:'pistes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#d6e8fb','line-width':w(5),'line-opacity':.95}});
+ map.addLayer({id:'pistes',type:'line',source:'pistes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','c'],'line-width':w(1),'line-opacity':.85}});
  map.addLayer({id:'lifts',type:'line',source:'lifts',paint:{'line-color':'#222c34','line-width':1.6}});
  map.addLayer({id:'pylons',type:'fill-extrusion',source:'pylons',minzoom:12,paint:{'fill-extrusion-color':'#4a5863','fill-extrusion-height':16}});
  map.addLayer({id:'dots',type:'circle',source:'areas',paint:{'circle-color':'#c8385a','circle-radius':['interpolate',['linear'],['zoom'],5,3,10,7],'circle-stroke-color':'#fff','circle-stroke-width':1}});
@@ -95,5 +109,8 @@ map.once('style.load',()=>{
  });
  loadAreas();
 });
+if(!document.documentElement.requestFullscreen)$('full').hidden=true;
+$('full').onclick=()=>{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{});};
+document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'✕ Schließen':'⛶ Vollbild';map.resize();});
 $('search').oninput=e=>{const q=e.target.value.trim().toLowerCase(),list=q.length<2?[]:areas.filter(a=>a.n.toLowerCase().includes(q)).slice(0,5);$('hits').innerHTML='';for(const a of list){const b=document.createElement('button');b.textContent=a.n;b.onclick=()=>select(a);$('hits').appendChild(b);}};
 </script></body></html>
