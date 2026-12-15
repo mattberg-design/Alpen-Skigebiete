@@ -55,7 +55,8 @@ function loadAreas(){
 }
 const SRC=['pistes','lifts','pylons','trees','mask'];let base=[],grow=null;
 function island(on){
- for(const l of base){if(l.type==='background'){map.setPaintProperty(l.id,'background-color',on?'#f6faff':'#f8f4f0');continue;}const wood=l['source-layer']==='landcover'&&/wood/.test(l.id);map.setLayoutProperty(l.id,'visibility',on&&!wood?'none':'visible');if(wood){map.setPaintProperty(l.id,'fill-color',on?'#d3e2ef':'#a9cf9a');}}
+ for(const l of base){if(l.type==='background'){map.setPaintProperty(l.id,'background-color',on?'#f6faff':'#f8f4f0');continue;}const wood=l['source-layer']==='landcover'&&/wood/.test(l.id);map.setLayoutProperty(l.id,'visibility',on&&!wood?'none':'visible');if(wood){map.setPaintProperty(l.id,'fill-opacity',on?0:1);}}
+ try{map.setSky(on?{'sky-color':'#7fb6e6','horizon-color':'#e4f0fa','fog-color':'#eaf3fb','sky-horizon-blend':.7,'horizon-fog-blend':.6,'fog-ground-blend':.35}:{'sky-color':'#88C6FC','horizon-color':'#ffffff','fog-color':'#ffffff','sky-horizon-blend':.8,'horizon-fog-blend':.8,'fog-ground-blend':.5});}catch(e){}
  for(const id of ['dots','names'])map.setLayoutProperty(id,'visibility',on?'none':'visible');
  $('top').hidden=on;
 }
@@ -99,10 +100,9 @@ async function select(a){
   const ring=hull(items.flatMap(i=>i.c.flatMap(q=>circle(q,450,8))));
   const xs=ring.map(q=>q[0]),ys=ring.map(q=>q[1]),box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
   island(true);
-  map.addSource('dem',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json',encoding:'terrarium',tileSize:512,bounds:box});
+  map.addSource('dem',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json',encoding:'terrarium',tileSize:512});
   map.addLayer({id:'shade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':'#5b7fb8','hillshade-exaggeration':.65}},'mask');
   map.setTerrain({source:'dem',exaggeration:1.2});
-  map.getSource('mask').setData(fc([{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[[-180,-85],[180,-85],[180,85],[-180,85],[-180,-85]],ring]}}]));
   const pistes=[],lifts=[],pylons=[];
   for(const it of items){const t=it.t,f=x=>({type:'Feature',properties:{n:t.name||t.ref||'Ohne Namen',len:it.len,...x},geometry:{type:'LineString',coordinates:it.c}});
    if(t['piste:type']){const d=info(t['piste:difficulty']);pistes.push(f({t:d[0],c:d[1]}));}
